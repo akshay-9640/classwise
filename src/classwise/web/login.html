@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classwise · Sign in</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<main class="auth">
+  <div class="logo" aria-hidden="true">
+    <svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="m9.5 14 2 2 3.5-4"/></svg>
+  </div>
+  <h1>Classwise</h1>
+  <p class="sub">Your courses, exams, and grades in one place. Exams are written from your syllabus and graded against your rubric, with the teacher in charge of every score.</p>
+
+  <div class="card">
+    <div class="seg" role="tablist" aria-label="Sign in or create an account">
+      <button type="button" class="on" data-mode="signin" role="tab" aria-selected="true">Sign in</button>
+      <button type="button" data-mode="signup" role="tab" aria-selected="false">Create account</button>
+    </div>
+
+    <form id="form" novalidate>
+      <div id="signup-fields" hidden>
+        <label>I am a</label>
+        <div class="seg" id="role-seg" aria-label="Account type">
+          <button type="button" class="on" data-role="student">Student</button>
+          <button type="button" data-role="teacher">Teacher</button>
+        </div>
+        <label for="name">Full name</label>
+        <input id="name" autocomplete="name">
+        <div id="student-fields">
+          <label for="program">Program</label>
+          <input id="program" value="B.Tech Computer Science and Engineering">
+          <label for="year">Current year</label>
+          <select id="year"><option value="1">Year 1</option><option value="2">Year 2</option><option value="3">Year 3</option><option value="4">Year 4</option></select>
+        </div>
+      </div>
+      <label for="username">Username</label>
+      <input id="username" autocomplete="username" autocapitalize="none" spellcheck="false">
+      <label for="password">Password</label>
+      <input id="password" type="password" autocomplete="current-password">
+      <div id="code-field" hidden>
+        <label for="code">Teacher code</label>
+        <input id="code" autocomplete="off" placeholder="From the person who runs this app">
+      </div>
+      <p class="small" id="hint" hidden></p>
+      <div class="error" id="error" role="alert"></div>
+      <div class="actions"><button class="btn filled wide" id="submit" type="submit">Sign in</button></div>
+    </form>
+  </div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+let mode = "signin", role = "student", setup = { first_teacher: false, teacher_code_required: true };
+const next = (() => { const n = new URLSearchParams(location.search).get("next"); return n && n.startsWith("/") && !n.startsWith("//") ? n : null; })();
+
+fetch("/api/auth/setup").then((r) => r.json()).then((s) => { setup = s; render(); });
+
+function render() {
+  const signup = mode === "signup";
+  document.querySelectorAll("[data-mode]").forEach((b) => { b.classList.toggle("on", b.dataset.mode === mode); b.setAttribute("aria-selected", b.dataset.mode === mode); });
+  document.querySelectorAll("[data-role]").forEach((b) => b.classList.toggle("on", b.dataset.role === role));
+  // The accent follows the role being chosen: indigo for teachers, blue for students.
+  signup ? document.body.setAttribute("data-role", role) : document.body.removeAttribute("data-role");
+  $("#signup-fields").hidden = !signup;
+  $("#password").autocomplete = signup ? "new-password" : "current-password";
+  const teacherSignup = signup && role === "teacher";
+  $("#student-fields").hidden = role !== "student";
+  $("#code-field").hidden = !(teacherSignup && setup.teacher_code_required);
+  $("#hint").hidden = !(teacherSignup || signup);
+  $("#hint").textContent = teacherSignup && setup.first_teacher
+    ? "There is no teacher account yet, so this first one does not need a code."
+    : signup ? "Use at least 8 characters for your password." : "";
+  $("#submit").textContent = signup ? "Create account" : "Sign in";
+  $("#error").textContent = "";
+}
+
+document.querySelectorAll("[data-mode]").forEach((b) => (b.onclick = () => { mode = b.dataset.mode; render(); }));
+document.querySelectorAll("[data-role]").forEach((b) => (b.onclick = () => { role = b.dataset.role; render(); }));
+
+$("#form").onsubmit = async (e) => {
+  e.preventDefault();
+  const username = $("#username").value.trim(), password = $("#password").value;
+  let body = { username, password }, url = "/api/auth/login";
+  if (mode === "signup") {
+    const name = $("#name").value.trim();
+    if (!name) return fail("Enter your full name.", "#name");
+    if (!/^[A-Za-z0-9_.-]{3,40}$/.test(username)) return fail("Usernames are 3 to 40 letters, numbers, dots, dashes, or underscores.", "#username");
+    if (password.length < 8) return fail("Use at least 8 characters for your password.", "#password");
+    body = { name, username, password, role, teacher_code: $("#code").value.trim() || null };
+    if (role === "student") Object.assign(body, { program: $("#program").value.trim() || null, year_level: +$("#year").value });
+    url = "/api/auth/signup";
+  } else if (!username || !password) {
+    return fail("Enter your username and password.", username ? "#password" : "#username");
+  }
+  $("#submit").disabled = true;
+  try {
+    const res = await fetch(url, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(typeof data.detail === "string" ? data.detail : "Check the fields and try again.");
+    // Go back where they were headed, as long as it belongs to their role. Teachers always land in their portal.
+    const allowed = next && (data.role === "teacher" ? next.startsWith("/teacher") : next.startsWith("/take/") || next.startsWith("/student"));
+    location.href = allowed ? next : data.home;
+  } catch (err) {
+    fail(err.message);
+    $("#submit").disabled = false;
+  }
+};
+
+function fail(message, focus) {
+  $("#error").textContent = message;
+  if (focus) $(focus).focus();
+}
+
+render();
+</script>
+</body>
+</html>

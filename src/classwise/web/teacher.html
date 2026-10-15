@@ -1,0 +1,327 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Teacher · Classwise</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body data-role="teacher">
+<header>
+  <a class="brand" href="#/"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="m9.5 14 2 2 3.5-4"/></svg></span>Classwise</a><span class="role">Teacher</span>
+  <span class="spacer"></span><span class="who" id="who"></span><button class="btn plain" id="signout">Sign out</button>
+</header>
+<main>
+  <div class="grid">
+    <aside class="sidebar">
+      <nav class="group nav" aria-label="Sections">
+        <a href="#/" data-nav="overview"><span class="grow">Overview</span></a>
+        <a href="#/courses" data-nav="courses"><span class="grow">Courses</span></a>
+        <a href="#/review" data-nav="review"><span class="grow">Review queue</span><span class="badge review" id="review-count" hidden></span></a>
+      </nav>
+      <div class="actions"><a class="btn filled" href="#/new">New exam</a><a class="btn tinted" href="#/new-course">New course</a></div>
+      <div class="section-title">This semester</div>
+      <nav class="group" id="side-courses" aria-label="Courses this semester"></nav>
+    </aside>
+    <div id="main" aria-live="polite"></div>
+  </div>
+</main>
+<script>
+const main = $("#main");
+const pct = (x) => (x === null || x === undefined ? "-" : `${Math.round(x)}%`);
+const day = (s) => new Date(s).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+const term = (c) => `Year ${c.year_level} · Semester ${c.semester} · ${c.academic_year}`;
+const demo = (x) => (x ? '<span class="badge">Demo</span>' : "");
+const status = (s) => `<span class="badge ${s}">${s[0].toUpperCase() + s.slice(1)}</span>`;
+const render = (html) => { main.innerHTML = html; scrollTo(0, 0); };
+let courses = [];
+
+// Routing: every screen has its own address, so refresh and the back button work.
+const routes = [
+  [/^#\/?$/, overview], [/^#\/courses$/, courseList], [/^#\/course\/(\w+)(?:\/(students))?$/, coursePage],
+  [/^#\/new(?:\?course=(\w+))?$/, newExam], [/^#\/new-course$/, newCourse], [/^#\/exam\/(\w+)(?:\/(results))?$/, examPage],
+  [/^#\/review$/, reviewQueue], [/^#\/submission\/(\w+)$/, submissionPage],
+];
+async function route() {
+  const h = location.hash || "#/";
+  const section = h.startsWith("#/review") || h.startsWith("#/submission") ? "review" : h.startsWith("#/course") || h.startsWith("#/exam") || h.startsWith("#/new") ? "courses" : "overview";
+  document.querySelectorAll("[data-nav]").forEach((a) => a.classList.toggle("on", a.dataset.nav === section));
+  for (const [re, fn] of routes) {
+    const m = h.match(re);
+    if (m) {
+      try { await fn(...m.slice(1)); }
+      catch (e) { render(`<div class="card" style="margin-top:12px"><h2>Something went wrong</h2><p class="sub">${esc(e.message)}</p><a class="btn tinted" href="#/">Back to overview</a></div>`); }
+      return;
+    }
+  }
+  location.hash = "#/";
+}
+addEventListener("hashchange", route);
+
+async function refreshSidebar() {
+  courses = await api("/api/courses");
+  const now = courses.length ? courses[0].academic_year : null;
+  const current = courses.filter((c) => c.academic_year === now);
+  $("#side-courses").innerHTML = current.length
+    ? current.map((c) => `<a href="#/course/${c.id}"><span class="grow"><span class="title">${esc(c.code)}</span><span class="small">${esc(c.name)}</span></span>${c.needs_review ? `<span class="badge review">${c.needs_review}</span>` : ""}</a>`).join("")
+    : `<div class="empty small">No courses yet</div>`;
+  const queue = await api("/api/review-queue");
+  $("#review-count").hidden = !queue.length;
+  $("#review-count").textContent = queue.length;
+}
+
+// Overview
+async function overview() {
+  const o = await api("/api/teacher/overview");
+  const row = (s) => `<a href="#/submission/${s.id}"><span class="grow"><span class="title">${esc(s.student)}</span><span class="small">${esc(s.course_code || "No course")} · ${esc(s.title)}</span></span>
+    <span class="num">${s.score} / ${s.max_score}</span>${s.needs_review ? '<span class="badge review">Review</span>' : ""}<span class="chev"></span></a>`;
+  render(`
+    <h1 style="margin-top:12px">Overview</h1>
+    <div class="tiles">
+      <a class="tile" href="#/courses"><b>${o.courses}</b><span>Courses</span></a>
+      <a class="tile" href="#/courses"><b>${o.students}</b><span>Students</span></a>
+      <a class="tile" href="#/courses"><b>${o.open_exams}</b><span>Open exams</span></a>
+      <a class="tile ${o.needs_review ? "attention" : ""}" href="#/review"><b>${o.needs_review}</b><span>To review</span></a>
+    </div>
+    <div class="section-title">Needs your review</div>
+    <div class="group">${o.review.length ? o.review.map(row).join("") : `<div class="empty">Nothing waiting. Flagged answers will appear here.</div>`}</div>
+    ${o.needs_review > o.review.length ? `<div class="actions"><a class="btn plain" href="#/review">See all ${o.needs_review}</a></div>` : ""}
+    <div class="section-title">This semester</div>
+    <div class="group">${o.current.length ? o.current.map(courseRow).join("") : `<div class="empty">No courses yet. <a href="#/new-course">Create your first course</a>.</div>`}</div>
+    <div class="section-title">Recent submissions</div>
+    <div class="group">${o.recent.length ? o.recent.map(row).join("") : `<div class="empty">No submissions yet.</div>`}</div>`);
+}
+
+function courseRow(c) {
+  return `<a href="#/course/${c.id}"><span class="grow"><span class="title">${esc(c.code)} · ${esc(c.name)} ${demo(c.demo)}</span>
+    <span class="small">${term(c)} · Section ${esc(c.section)} · ${c.students} students</span></span>
+    <span class="num">${pct(c.average)}</span>${c.needs_review ? `<span class="badge review">${c.needs_review} to review</span>` : ""}<span class="chev"></span></a>`;
+}
+
+// Courses
+async function courseList() {
+  const [list, exams] = await Promise.all([api("/api/courses"), api("/api/exams")]);
+  const groups = {};
+  list.forEach((c) => (groups[`${c.academic_year} · Semester ${c.semester}`] ??= []).push(c));
+  const loose = exams.filter((e) => !e.course_id);
+  render(`
+    <div class="page-head"><h1>Courses</h1><a class="btn tinted" href="#/new-course">New course</a></div>
+    ${Object.entries(groups).map(([label, cs]) => `<div class="section-title">${esc(label)}</div><div class="group">${cs.map(courseRow).join("")}</div>`).join("") ||
+      `<div class="card"><h2>No courses yet</h2><p class="sub">A course groups a class's exams and students. Students join with the course's code.</p><a class="btn filled" href="#/new-course">Create a course</a></div>`}
+    ${loose.length ? `<div class="section-title">Exams not in a course</div><div class="group">${loose.map((e) => `<a href="#/exam/${e.id}"><span class="grow title">${esc(e.title)}</span>${status(e.status)}<span class="chev"></span></a>`).join("")}</div>` : ""}`);
+}
+
+async function coursePage(id, tab) {
+  const c = await api("/api/courses/" + id);
+  const students = tab === "students";
+  render(`
+    <a class="btn plain back" href="#/courses">Courses</a>
+    <div class="page-head"><div><h1>${esc(c.code)} · ${esc(c.name)} ${demo(c.demo)}</h1><p class="sub" style="margin:0">${esc(c.program)} · ${term(c)} · Section ${esc(c.section)}</p></div>
+      <a class="btn filled" href="#/new?course=${c.id}">New exam</a></div>
+    <div class="tiles">
+      <div class="tile"><b>${c.students}</b><span>Students</span></div><div class="tile"><b>${pct(c.average)}</b><span>Average</span></div>
+      <div class="tile"><b>${c.open_exams}</b><span>Open exams</span></div><a class="tile ${c.needs_review ? "attention" : ""}" href="#/review"><b>${c.needs_review}</b><span>To review</span></a>
+    </div>
+    <div class="share"><span class="small">Students join with this code</span><code>${esc(c.join_code)}</code></div>
+    <div class="seg tabs"><a href="#/course/${c.id}" class="${students ? "" : "on"}">Exams</a><a href="#/course/${c.id}/students" class="${students ? "on" : ""}">Students</a></div>
+    ${students
+      ? `<div class="group">${c.roster.length ? c.roster.map((s) => `<li><span class="grow"><span class="title">${esc(s.name)}</span><span class="small">${esc(s.username)} · ${s.submissions} submission${s.submissions === 1 ? "" : "s"}</span></span><span class="num">${pct(s.average)}</span></li>`).join("")
+          : `<div class="empty">No students yet. Share the join code above.</div>`}</div>`
+      : `<div class="group">${c.exam_list.length ? c.exam_list.map((e) => `<a href="#/exam/${e.id}"><span class="grow"><span class="title">${esc(e.title)}</span><span class="small">${e.submissions} submission${e.submissions === 1 ? "" : "s"} · ${day(e.created_at)}</span></span>${status(e.status)}<span class="chev"></span></a>`).join("")
+          : `<div class="empty">No exams yet. <a href="#/new?course=${c.id}">Write the first one from a syllabus</a>.</div>`}</div>`}`);
+}
+
+async function newCourse() {
+  const year = new Date().getFullYear(), month = new Date().getMonth();
+  const ay = month >= 6 ? `${year}-${String(year + 1).slice(2)}` : `${year - 1}-${String(year).slice(2)}`;
+  render(`
+    <a class="btn plain back" href="#/courses">Courses</a>
+    <h1>New course</h1>
+    <div class="card">
+      <div class="row"><div><label for="c-code">Course code</label><input id="c-code" placeholder="CS 340"></div><div style="flex:2"><label for="c-name">Course name</label><input id="c-name" placeholder="Machine Learning"></div></div>
+      <label for="c-program">Program</label><input id="c-program" value="B.Tech Computer Science and Engineering">
+      <div class="row">
+        <div><label for="c-year">Year</label><select id="c-year">${[1, 2, 3, 4].map((y) => `<option value="${y}">Year ${y}</option>`).join("")}</select></div>
+        <div><label for="c-sem">Semester</label><select id="c-sem"><option value="1">Semester 1</option><option value="2">Semester 2</option></select></div>
+        <div><label for="c-ay">Academic year</label><input id="c-ay" value="${ay}" placeholder="2026-27"></div>
+        <div><label for="c-sec">Section</label><input id="c-sec" value="A"></div>
+      </div>
+      <div class="error" id="c-error" role="alert"></div>
+      <div class="actions"><button class="btn filled" id="c-save">Create course</button><a class="btn plain" href="#/courses">Cancel</a></div>
+    </div>`);
+  $("#c-save").onclick = async () => {
+    try {
+      const c = await api("/api/courses", { method: "POST", body: JSON.stringify({ code: $("#c-code").value.trim(), name: $("#c-name").value.trim(), program: $("#c-program").value.trim(),
+        year_level: +$("#c-year").value, semester: +$("#c-sem").value, academic_year: $("#c-ay").value.trim(), section: $("#c-sec").value.trim() || "A" }) });
+      await refreshSidebar();
+      location.hash = "#/course/" + c.id;
+    } catch (e) { $("#c-error").textContent = e.message.includes("academic_year") ? "Use the form 2026-27 for the academic year." : e.message; }
+  };
+}
+
+// New exam
+async function newExam(courseId) {
+  const list = courses.length ? courses : await api("/api/courses");
+  const chosen = list.find((c) => c.id === courseId);
+  render(`
+    ${chosen ? `<a class="btn plain back" href="#/course/${chosen.id}">${esc(chosen.code)}</a>` : `<a class="btn plain back" href="#/">Overview</a>`}
+    <h1>New exam</h1>
+    <div class="card">
+      <h2>Write an exam from a syllabus</h2>
+      <p class="sub">Claude drafts the questions, answer key, and rubrics. Nothing reaches students until you review it and publish.</p>
+      <label for="course">Course</label>
+      <select id="course">${list.map((c) => `<option value="${c.id}" ${c.id === courseId ? "selected" : ""}>${esc(c.code)} · ${esc(c.name)} (${esc(c.academic_year)})</option>`).join("")}<option value="">No course</option></select>
+      <label for="syllabus">Syllabus</label>
+      <textarea id="syllabus" placeholder="Paste the units, topics, and learning objectives the exam should cover."></textarea>
+      <label for="title">Title (optional)</label><input id="title" placeholder="Unit 3 quiz">
+      <div class="row">
+        <div><label for="level">Level</label><input id="level" value="undergraduate"></div>
+        <div><label for="n-mcq">Multiple choice</label><input id="n-mcq" type="number" min="0" max="30" value="5" inputmode="numeric"></div>
+        <div><label for="n-short">Short answer</label><input id="n-short" type="number" min="0" max="10" value="2" inputmode="numeric"></div>
+      </div>
+      <div class="actions"><button class="btn filled" id="generate">Generate exam</button><span class="small" id="gen-status" role="status"></span></div>
+      <div class="error" id="gen-error" role="alert"></div>
+    </div>`);
+  $("#generate").onclick = async () => {
+    if ($("#syllabus").value.trim().length < 20) { $("#gen-error").textContent = "Paste a syllabus first, at least a few lines."; return $("#syllabus").focus(); }
+    $("#gen-error").textContent = "";
+    $("#generate").disabled = true;
+    $("#gen-status").innerHTML = `<span class="spinner"></span> Claude is writing the exam. This usually takes under a minute.`;
+    try {
+      const exam = await api("/api/exams", { method: "POST", body: JSON.stringify({ course_id: $("#course").value || null,
+        syllabus: $("#syllabus").value, title: $("#title").value || null, level: $("#level").value,
+        num_multiple_choice: +$("#n-mcq").value, num_short_answer: +$("#n-short").value }) });
+      refreshSidebar();
+      location.hash = "#/exam/" + exam.id;
+    } catch (e) {
+      $("#gen-error").textContent = e.message;
+      $("#generate").disabled = false;
+      $("#gen-status").textContent = "";
+    }
+  };
+}
+
+// Exam
+function questionHTML(q, i, editable) {
+  const opts = q.kind === "multiple_choice" ? `<ul class="keyed">${q.options.map((o, j) =>
+    `<li class="${j === q.answer_index ? "right" : ""}">${editable ? `<input type="radio" name="ans-${q.id}" value="${j}" ${j === q.answer_index ? "checked" : ""} aria-label="Mark as the correct answer">` : ""}${esc(o)}</li>`).join("")}</ul>` : "";
+  const rubric = q.rubric.length ? `<div class="rubric">${q.rubric.map((c) => `<div><span><b>${esc(c.name)}</b>. ${esc(c.description)}</span><span class="num">${c.points} pt</span></div>`).join("")}</div>` : "";
+  return `<div class="q" data-qid="${q.id}">
+    <div class="meta"><span class="badge">${i + 1} · ${q.kind === "multiple_choice" ? "Multiple choice" : "Short answer"}</span><span class="badge">${esc(q.topic)}</span><span class="badge">${q.difficulty}</span><span class="badge">${q.points} pt</span></div>
+    <div class="prompt" ${editable ? 'contenteditable="true" title="Click to edit"' : ""}>${esc(q.prompt)}</div>${opts}${rubric}
+    <div class="note">${q.kind === "multiple_choice" ? "Why" : "Model answer"}: ${esc(q.model_answer)}</div></div>`;
+}
+
+async function examPage(id, tab) {
+  const exam = await api("/api/exams/" + id);
+  const results = tab === "results";
+  const draft = exam.status === "draft";
+  const link = `${location.origin}/take/${exam.id}`;
+  render(`
+    ${exam.course ? `<a class="btn plain back" href="#/course/${exam.course.id}">${esc(exam.course.code)} · ${esc(exam.course.name)}</a>` : `<a class="btn plain back" href="#/courses">Courses</a>`}
+    <div class="page-head"><div><h1>${esc(exam.title)} ${demo(exam.demo)}</h1><p class="sub" style="margin:0">${esc(exam.instructions)}</p></div>${status(exam.status)}</div>
+    <div class="actions">
+      ${draft ? `<button class="btn filled" id="publish">Publish</button><button class="btn tinted" id="save">Save edits</button>` : ""}
+      ${exam.questions.length ? `<a class="btn tinted" href="/take/${exam.id}?preview=1" target="_blank" rel="noopener">Preview as student</a>` : ""}
+      ${exam.status === "published" ? `<button class="btn plain" id="close">Close exam</button>` : ""}
+      <span class="small" id="exam-msg" role="status"></span></div>
+    ${exam.status === "published" ? `<div class="share"><span class="small">Students in the course can take it at</span><code>${esc(link)}</code><button class="btn tinted" id="copy" style="min-height:32px;padding:4px 12px">Copy link</button></div>` : ""}
+    ${!exam.course ? `<div class="share"><span class="small">Not in a course yet</span><select id="move" style="flex:1;min-width:200px"><option value="">Choose a course</option>${courses.map((c) => `<option value="${c.id}">${esc(c.code)} · ${esc(c.name)} (${esc(c.academic_year)})</option>`).join("")}</select></div>` : ""}
+    <div class="seg tabs"><a href="#/exam/${exam.id}" class="${results ? "" : "on"}">Questions</a><a href="#/exam/${exam.id}/results" class="${results ? "on" : ""}">Results</a></div>
+    <div class="card" id="exam-body"></div>`);
+  if ($("#save")) $("#save").onclick = () => saveEdits(exam);
+  if ($("#publish")) $("#publish").onclick = async () => { await saveEdits(exam); await api(`/api/exams/${exam.id}/publish`, { method: "POST" }); refreshSidebar(); route(); };
+  if ($("#close")) $("#close").onclick = async () => {
+    if (!confirm("Close this exam? Students will no longer be able to submit.")) return;
+    await api(`/api/exams/${exam.id}/close`, { method: "POST" }); route();
+  };
+  if ($("#copy")) $("#copy").onclick = async () => {
+    try { await navigator.clipboard.writeText(link); $("#copy").textContent = "Copied"; } catch { $("#copy").textContent = "Select the link to copy"; }
+  };
+  if ($("#move")) $("#move").onchange = async (e) => { if (!e.target.value) return; await api(`/api/exams/${exam.id}/course`, { method: "PUT", body: JSON.stringify({ course_id: e.target.value }) }); refreshSidebar(); route(); };
+  if (!results) {
+    $("#exam-body").innerHTML = exam.questions.length ? exam.questions.map((q, i) => questionHTML(q, i, draft)).join("")
+      : `<p class="note" style="margin:0">Scores only. The demo data for this exam has no questions.</p>`;
+    return;
+  }
+  const [rep, subs] = await Promise.all([api(`/api/exams/${exam.id}/report`), api(`/api/exams/${exam.id}/submissions`)]);
+  if (!subs.length) { $("#exam-body").innerHTML = `<div class="empty">No submissions yet.${draft ? " Publish the exam so students in the course can take it." : ""}</div>`; return; }
+  $("#exam-body").innerHTML = `
+    <div class="stats"><div><b>${rep.submissions}</b><span>submissions</span></div><div><b>${pct(rep.average_percent)}</b><span>class average</span></div><div><b>${rep.needs_review}</b><span>answers to review</span></div></div>
+    ${rep.topics.length ? `<div class="small" style="margin-bottom:6px">Topics, weakest first</div>
+    ${rep.topics.map((t) => `<div class="topic"><span>${esc(t.topic)}</span><div class="track"><span style="width:${t.percent ?? 0}%"></span></div><span class="num">${pct(t.percent)}</span></div>`).join("")}` : ""}
+    <div class="small" style="margin:18px 0 6px">Students</div>
+    <div class="group inset">${subs.map((s) => `<a href="#/submission/${s.id}"><span class="grow title">${esc(s.student)}</span><span class="num">${s.score} / ${s.max_score} · ${pct(s.percent)}</span>
+      ${s.needs_review ? '<span class="badge review">Review</span>' : s.reviewed_at ? '<span class="badge ok">Reviewed</span>' : ""}<span class="chev"></span></a>`).join("")}</div>`;
+}
+
+async function saveEdits(current) {
+  const exam = structuredClone(current);
+  document.querySelectorAll("#exam-body .q").forEach((el) => {
+    const q = exam.questions.find((x) => x.id === el.dataset.qid);
+    q.prompt = el.querySelector(".prompt").innerText.trim();
+    const picked = el.querySelector("input[type=radio]:checked");
+    if (picked) q.answer_index = +picked.value;
+  });
+  try {
+    await api("/api/exams/" + exam.id, { method: "PUT", body: JSON.stringify({ title: exam.title, instructions: exam.instructions, questions: exam.questions }) });
+    $("#exam-msg").textContent = "Saved";
+  } catch (e) { $("#exam-msg").textContent = e.message; throw e; }
+}
+
+// Review
+async function reviewQueue() {
+  const queue = await api("/api/review-queue");
+  render(`
+    <h1 style="margin-top:12px">Review queue</h1>
+    <p class="sub">Answers Claude flagged as uncertain, answers that tried to instruct the grader, and anything not graded yet. Open one to approve the grading or set a score.</p>
+    <div class="group">${queue.length ? queue.map((s) => `<a href="#/submission/${s.id}"><span class="grow"><span class="title">${esc(s.student)}</span><span class="small">${esc(s.course_code || "No course")} · ${esc(s.title)} · ${day(s.created_at)}</span></span>
+      <span class="badge review">${s.flagged} to review</span><span class="chev"></span></a>`).join("") : `<div class="empty">All caught up. Nothing needs your review.</div>`}</div>`);
+}
+
+async function submissionPage(id) {
+  const s = await api("/api/submissions/" + id);
+  const exam = s.exam;
+  const byId = Object.fromEntries(exam.questions.map((q, i) => [q.id, { ...q, n: i + 1 }]));
+  const answer = (r) => { const q = byId[r.question_id], a = s.answers[r.question_id]; return typeof a === "number" && q ? q.options[a] : a; };
+  const source = { auto: "Graded in code", ai: "Graded by Claude", teacher: "Set by teacher", pending: "Not graded yet" };
+  render(`
+    <a class="btn plain back" href="#/exam/${exam.id}/results">${esc(exam.title)}</a>
+    <div class="page-head"><div><h1>${esc(s.student)}</h1><p class="sub" style="margin:0">${exam.course ? esc(exam.course.code) + " · " : ""}${esc(exam.title)} · submitted ${day(s.created_at)}</p></div>
+      <div style="text-align:right"><div class="score" style="font-size:2rem">${s.score} / ${s.max_score}</div><div class="small">${s.pending ? `${s.pending} answer${s.pending === 1 ? "" : "s"} not graded yet` : pct(s.percent)}</div></div></div>
+    <div class="actions">
+      ${s.needs_review ? `<button class="btn filled" id="approve">Approve grading</button><span class="small">Accepts every score as it stands. Set a score below to change one first.</span>`
+        : `<span class="badge ok">${s.reviewed_at ? "Reviewed " + day(s.reviewed_at) : "Nothing to review"}</span>`}
+    </div>
+    <div class="error" id="rev-error" role="alert"></div>
+    ${[...s.results].sort((a, b) => b.needs_review - a.needs_review).map((r) => { const q = byId[r.question_id];
+      if (q && r.source === "auto" && !r.needs_review) return `<section class="qcard compact"><div class="meta"><span class="badge">Question ${q.n}</span><span class="badge">Graded in code</span><span class="badge ${r.points ? "ok" : ""}">${r.points} / ${r.max_points}</span></div>
+        <div class="prompt">${esc(q.prompt)}</div><p class="note">${r.points ? "Correct" : "Answered"}: ${esc(answer(r) ?? "(blank)")}${r.points ? "" : `. ${esc(r.feedback)}`}</p></section>`;
+      return `<section class="qcard ${r.needs_review ? "flagged" : ""}">
+      <div class="meta"><span class="badge">${q ? `Question ${q.n}` : "Total"}</span><span class="badge">${source[r.source]}</span>${r.needs_review ? '<span class="badge review">Needs review</span>' : ""}<span class="badge ${r.points === r.max_points ? "ok" : ""}">${r.source === "pending" ? "-" : r.points} / ${r.max_points}</span></div>
+      ${q ? `<div class="prompt">${esc(q.prompt)}</div><div class="answer">${esc(answer(r) ?? "(blank)")}</div>` : ""}
+      ${q && q.rubric.length ? `<div class="rubric">${q.rubric.map((c) => { const got = r.criterion_scores.find((x) => x.criterion === c.name);
+        return `<div><span><b>${esc(c.name)}</b>. ${esc(got ? got.justification : c.description)}</span><span class="num">${got ? got.points_awarded : "-"} / ${c.points}</span></div>`; }).join("")}</div>` : ""}
+      <p class="note">${esc(r.feedback)}</p>
+      ${q ? `<div class="override"><input type="number" step="0.5" min="0" max="${r.max_points}" value="${r.source === "pending" ? "" : r.points}" placeholder="Points" aria-label="Points for question ${q.n}"><input class="note-in" placeholder="Note to the student (optional)" aria-label="Note to the student"><button class="btn tinted" data-q="${r.question_id}">Set score</button></div>` : ""}
+    </section>`; }).join("")}`);
+  if ($("#approve")) $("#approve").onclick = async () => {
+    if (s.pending && !confirm(`${s.pending} answer${s.pending === 1 ? " is" : "s are"} not graded yet and will count as 0. Approve anyway?`)) return;
+    await api(`/api/submissions/${id}/approve`, { method: "POST" });
+    await refreshSidebar();
+    const next = (await api("/api/review-queue"))[0];
+    location.hash = next ? "#/submission/" + next.id : "#/review";
+  };
+  document.querySelectorAll("[data-q]").forEach((b) => (b.onclick = async () => {
+    const [pts, note] = b.parentElement.querySelectorAll("input");
+    if (pts.value === "") return pts.focus();
+    try { await api(`/api/submissions/${id}/questions/${b.dataset.q}`, { method: "PATCH", body: JSON.stringify({ points: +pts.value, note: note.value }) }); await refreshSidebar(); route(); }
+    catch (e) { $("#rev-error").textContent = e.message; }
+  }));
+}
+
+setupHeader().then(refreshSidebar).then(route).catch(() => {});
+</script>
+</body>
+</html>

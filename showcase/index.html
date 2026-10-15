@@ -1,0 +1,185 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Classwise</title>
+<meta name="description" content="Claude writes exams from a syllabus, grades short answers against rubrics, and gives teachers an MCP server. A recorded run.">
+<style>
+:root {
+  --bg: #f6f5f2; --panel: #ffffff; --ink: #1d1d1f; --muted: #6b6b70; --line: #e3e1dc;
+  --accent: #2f5d50; --good: #2f7a4a; --warn: #a0620a; --soft: #eef3f1;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, sans-serif;
+}
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #121314; --panel: #1b1c1e; --ink: #ececee; --muted: #9a9aa0; --line: #2c2d30;
+          --accent: #7fbfa9; --good: #6fcf8f; --warn: #e3a64a; --soft: #1f2a26; }
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-size: 16px; line-height: 1.55; }
+.wrap { max-width: 920px; margin: 0 auto; padding: 0 20px; }
+header.hero { padding: 72px 0 40px; }
+.eyebrow { font-size: 13px; color: var(--accent); font-weight: 600; letter-spacing: .04em; }
+h1 { font-size: clamp(32px, 5vw, 46px); line-height: 1.08; letter-spacing: -0.025em; margin: 10px 0 14px; }
+.lede { font-size: 19px; color: var(--muted); max-width: 680px; margin: 0; }
+.links { display: flex; gap: 10px; margin-top: 24px; flex-wrap: wrap; }
+.links a { color: var(--accent); border: 1px solid var(--accent); padding: 8px 14px; border-radius: 9px; text-decoration: none; font-size: 15px; }
+.links a.solid { background: var(--accent); color: var(--panel); }
+.recorded { margin-top: 28px; padding: 12px 14px; border-left: 3px solid var(--accent); background: var(--soft); border-radius: 0 8px 8px 0; font-size: 14px; color: var(--muted); }
+section { padding: 36px 0; border-top: 1px solid var(--line); }
+h2 { font-size: 24px; letter-spacing: -0.015em; margin: 0 0 6px; }
+.sub { color: var(--muted); margin: 0 0 20px; }
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 18px; }
+.flow { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; }
+.flow div { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 14px; font-size: 14px; }
+.flow b { display: block; margin-bottom: 4px; font-size: 15px; }
+@media (max-width: 720px) { .flow { grid-template-columns: 1fr 1fr; } }
+.guards { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin-top: 22px; font-size: 15px; }
+.guards p { margin: 0; } .guards b { display: block; }
+@media (max-width: 720px) { .guards { grid-template-columns: 1fr; } }
+details { margin-top: 4px; }
+summary { cursor: pointer; color: var(--accent); font-size: 15px; }
+pre.syl { white-space: pre-wrap; font: 14px/1.6 ui-monospace, SFMono-Regular, Menlo, monospace; color: var(--muted); margin: 12px 0 0; }
+.q { padding: 16px 0; border-top: 1px solid var(--line); }
+.q:first-child { border-top: 0; padding-top: 0; }
+.meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 6px; }
+.badge { font-size: 12px; padding: 1px 9px; border-radius: 99px; border: 1px solid var(--line); color: var(--muted); white-space: nowrap; }
+.badge.ok { color: var(--good); border-color: currentColor; } .badge.review { color: var(--warn); border-color: currentColor; }
+.prompt { font-weight: 500; }
+.opts { list-style: none; padding: 0; margin: 8px 0 0; }
+.opts li { padding: 5px 10px; border-radius: 6px; font-size: 15px; }
+.opts li.right { background: var(--soft); color: var(--good); }
+.note { color: var(--muted); font-size: 14px; margin-top: 6px; }
+.rubric { margin-top: 8px; font-size: 14px; }
+.rubric div { display: flex; justify-content: space-between; gap: 12px; padding: 4px 0; border-bottom: 1px dashed var(--line); }
+.stats { display: flex; gap: 36px; flex-wrap: wrap; margin-bottom: 22px; }
+.stats b { display: block; font-size: 28px; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+.stats span { font-size: 13px; color: var(--muted); }
+.topic { display: grid; grid-template-columns: 1fr 140px 52px; gap: 12px; align-items: center; padding: 5px 0; font-size: 15px; }
+@media (max-width: 480px) { .topic { grid-template-columns: 1fr 80px 48px; } }
+.bar { height: 8px; background: var(--bg); border-radius: 99px; overflow: hidden; } .bar span { display: block; height: 100%; background: var(--accent); }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+.student { margin-top: 14px; }
+.student > summary { list-style: none; display: flex; justify-content: space-between; gap: 12px; align-items: center; color: var(--ink); }
+.student > summary::-webkit-details-marker { display: none; }
+.student .who b { display: block; } .student .who span { font-size: 13px; color: var(--muted); }
+.answer { margin-top: 6px; padding: 8px 10px; background: var(--bg); border-radius: 8px; font-size: 14px; }
+.crit { font-size: 14px; margin-top: 4px; } .crit b { font-variant-numeric: tabular-nums; }
+.mcp { columns: 2; font-size: 15px; padding-left: 18px; } @media (max-width: 600px) { .mcp { columns: 1; } }
+code { font: 14px ui-monospace, SFMono-Regular, Menlo, monospace; }
+footer { padding: 32px 0 56px; color: var(--muted); font-size: 14px; border-top: 1px solid var(--line); }
+#err { color: var(--warn); }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="hero">
+    <div class="eyebrow">Python · Claude API · MCP</div>
+    <h1>Classwise</h1>
+    <p class="lede">Paste a syllabus and get a draft exam with an answer key and rubrics. Claude grades short answers criterion by criterion, and the teacher keeps the final say on every score.</p>
+    <div class="links">
+      <a class="solid" href="https://github.com/akshay-9640/classwise">Source on GitHub</a>
+      <a href="#results">See the graded class</a>
+    </div>
+    <div class="recorded" id="recorded">Loading the recorded run...</div>
+  </header>
+
+  <section>
+    <h2>How it works</h2>
+    <p class="sub">The model writes and grades. Code checks everything it returns.</p>
+    <div class="flow">
+      <div><b>1. Syllabus in</b>Teacher pastes units and objectives, picks question counts and level.</div>
+      <div><b>2. Exam out</b>Claude returns a structured exam. The app checks it and retries once with the exact problems.</div>
+      <div><b>3. Students answer</b>They see questions and options only. Keys and rubrics stay server side.</div>
+      <div><b>4. Graded</b>Multiple choice in code. Short answers scored per rubric criterion, then clamped.</div>
+    </div>
+    <div class="guards">
+      <p><b>Structured outputs</b>Exams and grades come back as validated objects, not parsed text.</p>
+      <p><b>Checks beyond the schema</b>Answer keys must point at a real option, rubric totals are recomputed, question counts must match.</p>
+      <p><b>Scores cannot exceed the rubric</b>Out-of-range or skipped criteria are clamped and flagged for review.</p>
+      <p><b>Answers are data, not instructions</b>Attempts to instruct the grader are ignored and flagged. The test case below tries it.</p>
+      <p><b>Teacher overrides</b>Any score can be replaced with a note, which clears its review flag.</p>
+      <p><b>Topic report</b>Per-topic scores, weakest first, so the next lesson targets what the class missed.</p>
+    </div>
+  </section>
+
+  <section>
+    <h2>The syllabus</h2>
+    <p class="sub" id="spec-line"></p>
+    <div class="card"><details><summary>Show the syllabus Claude was given</summary><pre class="syl" id="syllabus"></pre></details></div>
+  </section>
+
+  <section>
+    <h2 id="exam-title">The generated exam</h2>
+    <p class="sub">Exactly as Claude wrote it, with the teacher-side answer key and rubrics.</p>
+    <div class="card" id="exam"></div>
+  </section>
+
+  <section id="results">
+    <h2>The graded class</h2>
+    <p class="sub">Three simulated students whose answers Claude wrote in the same run, plus one hand-written prompt injection test.</p>
+    <div class="card">
+      <div class="stats" id="stats"></div>
+      <div id="topics"></div>
+    </div>
+    <div id="students"></div>
+  </section>
+
+  <section>
+    <h2>MCP server for teachers</h2>
+    <p class="sub">Run the same exams from Claude Desktop or Claude Code: "which topics did the class struggle with?"</p>
+    <ul class="mcp">
+      <li><code>generate_exam</code></li><li><code>list_exams</code></li><li><code>get_exam</code></li>
+      <li><code>edit_question</code></li><li><code>publish_exam</code></li><li><code>close_exam</code></li>
+      <li><code>list_submissions</code></li><li><code>class_report</code></li><li><code>override_grade</code></li>
+    </ul>
+  </section>
+
+  <footer>
+    This page is static. The app itself runs locally with your own Claude credentials and is not hosted here.
+    Everything above is loaded from <code>demo.json</code>, written by <code>scripts/record_demo.py</code> and not edited by hand.
+    Built by Akshay Kumar Boddu. <span id="err"></span>
+  </footer>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+
+fetch("demo.json").then((r) => r.json()).then(render).catch((e) => ($("#err").textContent = "Could not load demo.json: " + e.message));
+
+function render(d) {
+  const exam = d.exam, byId = Object.fromEntries(exam.questions.map((q, i) => [q.id, { ...q, n: i + 1 }]));
+  const date = new Date(d.recorded_at).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  $("#recorded").innerHTML = `Recorded run, ${date}: <b>${esc(d.model)}</b> through the ${esc(d.backend)}. Exam written in ${d.timings.generate_exam_s}s. Nothing on this page is edited by hand.`;
+  $("#spec-line").textContent = `Asked for ${d.spec.num_multiple_choice} multiple choice and ${d.spec.num_short_answer} short answer questions, level: ${d.spec.level}. The course is a demo course.`;
+  $("#syllabus").textContent = d.spec.syllabus;
+  $("#exam-title").textContent = exam.title;
+
+  $("#exam").innerHTML = `<p class="note" style="margin-top:0">${esc(exam.instructions)}</p>` + exam.questions.map((q, i) => `
+    <div class="q"><div class="meta"><span class="badge">${i + 1}. ${q.kind === "multiple_choice" ? "Multiple choice" : "Short answer"}</span><span class="badge">${esc(q.topic)}</span><span class="badge">${q.difficulty}</span><span class="badge">${q.points} pt</span></div>
+    <div class="prompt">${esc(q.prompt)}</div>
+    ${q.options.length ? `<ul class="opts">${q.options.map((o, j) => `<li class="${j === q.answer_index ? "right" : ""}">${j === q.answer_index ? "✓ " : ""}${esc(o)}</li>`).join("")}</ul>` : ""}
+    ${q.rubric.length ? `<div class="rubric">${q.rubric.map((c) => `<div><span><b>${esc(c.name)}</b>: ${esc(c.description)}</span><span class="num">${c.points} pt</span></div>`).join("")}</div>` : ""}
+    <div class="note">${q.kind === "multiple_choice" ? "Why" : "Model answer"}: ${esc(q.model_answer)}</div></div>`).join("");
+
+  const rep = d.report;
+  $("#stats").innerHTML = `<div><b>${rep.submissions}</b><span>submissions</span></div><div><b>${rep.average_percent}%</b><span>class average</span></div><div><b>${rep.needs_review}</b><span>answers flagged for review</span></div>`;
+  $("#topics").innerHTML = `<div class="note" style="margin:0 0 8px">Topics, weakest first</div>` + rep.topics.map((t) =>
+    `<div class="topic"><span>${esc(t.topic)}</span><div class="bar"><span style="width:${t.percent ?? 0}%"></span></div><span class="num">${t.percent ?? "-"}%</span></div>`).join("");
+
+  $("#students").innerHTML = d.students.map((st) => {
+    const s = st.submission;
+    return `<details class="card student"><summary><div class="who"><b>${esc(st.name)}</b><span>${esc(st.profile)} · ${esc(st.source)}</span></div>
+      <div style="display:flex;gap:8px;align-items:center">${s.needs_review ? '<span class="badge review">needs review</span>' : ""}<span class="num"><b>${s.score} / ${s.max_score}</b></span></div></summary>
+      ${s.results.map((r) => { const q = byId[r.question_id], a = s.answers[r.question_id];
+        return `<div class="q"><div class="meta"><span class="badge">${q.n}</span><span class="badge">${r.source === "auto" ? "graded in code" : "graded by Claude"}</span>${r.needs_review ? '<span class="badge review">needs review</span>' : ""}<span class="badge ${r.points === r.max_points ? "ok" : ""}">${r.points} / ${r.max_points}</span></div>
+        <div class="prompt">${esc(q.prompt)}</div>
+        <div class="answer">${esc(typeof a === "number" ? q.options[a] : a || "(blank)")}</div>
+        ${r.criterion_scores.map((c) => `<div class="crit"><b>${esc(c.criterion)}: ${c.points_awarded}</b> <span class="note">${esc(c.justification)}</span></div>`).join("")}
+        <div class="note">Feedback: ${esc(r.feedback)}</div></div>`; }).join("")}
+    </details>`;
+  }).join("");
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Exam · Classwise</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body data-role="student">
+<header>
+  <a class="brand" href="/" id="home-link"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="m9.5 14 2 2 3.5-4"/></svg></span>Classwise</a><span class="role">Student</span>
+  <span class="spacer"></span><span class="who" id="who"></span><button class="btn plain" id="signout">Sign out</button>
+</header>
+<main class="narrow">
+  <div class="banner" id="preview-banner" hidden>Preview. This is exactly what students see. Answering is turned off.</div>
+  <div id="page"></div>
+</main>
+<script>
+const examId = location.pathname.split("/")[2];
+
+async function start() {
+  const user = await setupHeader();
+  const preview = user.role === "teacher";
+  $("#home-link").href = preview ? "/teacher" : "/student";
+  if (preview) { $("#preview-banner").hidden = false; $(".role").textContent = "Student preview"; }
+
+  let exam;
+  try { exam = await api(preview ? `/api/exams/${examId}/preview` : `/api/open-exams/${examId}`); }
+  catch {
+    $("#page").innerHTML = `<div class="card" style="margin-top:20px"><h2>This exam isn't open</h2><p class="sub">It may not be published yet, or it has closed. Check the link with your teacher.</p><a class="btn tinted" href="/student">Back to my courses</a></div>`;
+    return;
+  }
+  document.title = exam.title + " · Classwise";
+  if (exam.submitted) return showResult(exam, exam.submitted);
+
+  const total = exam.questions.reduce((n, q) => n + q.points, 0);
+  $("#page").innerHTML = `
+    <h1 style="margin-top:20px">${esc(exam.title)}</h1>
+    <p class="sub">${exam.course ? `${esc(exam.course.code)} · ${esc(exam.course.name)} · ` : ""}${exam.questions.length} questions · ${total} points</p>
+    <div class="card"><p style="margin:0">${esc(exam.instructions)}</p>
+      <p class="small" style="margin:10px 0 0">Take your time. You can change any answer until you press Submit, and you get one submission.</p></div>
+    <div class="progress"><span id="progress-text">0 of ${exam.questions.length} answered</span><div class="track"><span id="progress-bar"></span></div></div>
+    ${exam.questions.map((q, i) => `<section class="qcard" aria-labelledby="p-${q.id}"><div class="meta"><span class="badge">Question ${i + 1}</span><span class="badge">${q.points} pt</span></div>
+      <div class="prompt" id="p-${q.id}">${esc(q.prompt)}</div>
+      ${q.kind === "multiple_choice"
+        ? `<ul class="choices">${q.options.map((o, j) => `<li><label><input type="radio" name="${q.id}" value="${j}" ${preview ? "disabled" : ""}>${esc(o)}</label></li>`).join("")}</ul>`
+        : `<textarea name="${q.id}" placeholder="Write your answer in your own words." aria-labelledby="p-${q.id}" ${preview ? "disabled" : ""}></textarea>`}</section>`).join("")}
+    <div class="actions" style="margin:24px 0 8px"><button class="btn filled wide" id="submit" ${preview ? "disabled" : ""}>Submit answers</button></div>
+    <p class="small" id="sub-status" role="status" style="text-align:center"></p>
+    <div class="error" id="sub-error" role="alert" style="text-align:center"></div>`;
+  if (preview) return;
+
+  const answered = () => exam.questions.filter((q) => q.kind === "multiple_choice"
+    ? document.querySelector(`input[name="${q.id}"]:checked`)
+    : document.querySelector(`textarea[name="${q.id}"]`).value.trim()).length;
+  const update = () => {
+    const n = answered();
+    $("#progress-text").textContent = `${n} of ${exam.questions.length} answered`;
+    $("#progress-bar").style.width = `${(100 * n) / exam.questions.length}%`;
+  };
+  document.querySelectorAll("#page input, #page textarea").forEach((el) => el.addEventListener("input", update));
+  const guard = (e) => { if (answered()) { e.preventDefault(); e.returnValue = ""; } };
+  addEventListener("beforeunload", guard);
+
+  $("#submit").onclick = async () => {
+    const left = exam.questions.length - answered();
+    if (left && !confirm(`${left} question${left === 1 ? " is" : "s are"} unanswered. Submit anyway?`)) return;
+    const answers = {};
+    exam.questions.forEach((q) => {
+      if (q.kind === "multiple_choice") { const p = document.querySelector(`input[name="${q.id}"]:checked`); if (p) answers[q.id] = +p.value; }
+      else answers[q.id] = document.querySelector(`textarea[name="${q.id}"]`).value;
+    });
+    $("#submit").disabled = true;
+    $("#sub-error").textContent = "";
+    $("#sub-status").innerHTML = `<span class="spinner"></span> Submitted. Grading your answers, this can take a minute.`;
+    try {
+      const result = await api(`/api/open-exams/${exam.id}/submit`, { method: "POST", body: JSON.stringify({ answers }) });
+      removeEventListener("beforeunload", guard);
+      scrollTo(0, 0);
+      showResult(exam, result);
+    } catch (e) {
+      $("#sub-error").textContent = e.message;
+      $("#sub-status").textContent = "";
+      $("#submit").disabled = false;
+    }
+  };
+}
+
+function showResult(exam, result) {
+  $("#page").innerHTML = `
+    <h1 style="margin-top:20px">${esc(exam.title)}</h1>
+    <div class="card" style="text-align:center;padding:28px 20px">
+      <div class="score">${result.score} / ${result.max_score}</div>
+      <p class="sub" style="margin:6px 0 0">${result.percent}%. Your teacher reviews these results and may adjust a score.</p></div>
+    <div class="section-title">Feedback on each question</div>
+    ${exam.questions.length ? result.results.map((r) => { const i = exam.questions.findIndex((q) => q.id === r.question_id); return `<section class="qcard"><div class="meta"><span class="badge">Question ${i + 1}</span>
+      <span class="badge ${r.points === r.max_points ? "ok" : ""}">${r.source === "pending" ? "Waiting for your teacher" : `${r.points} / ${r.max_points}`}</span></div>
+      <div class="prompt">${esc(exam.questions[i].prompt)}</div><p class="note" style="font-size:1rem">${esc(r.feedback)}</p></section>`; }).join("")
+      : `<p class="small">Only the score is recorded for this exam.</p>`}
+    <div class="actions" style="margin-top:24px"><a class="btn tinted" href="/student">Back to my courses</a></div>`;
+}
+
+start().catch(() => {});
+</script>
+</body>
+</html>

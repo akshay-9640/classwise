@@ -1,0 +1,31 @@
+[project]
+name = "classwise"
+version = "0.1.0"
+description = "Claude writes exams from a syllabus, grades short answers against rubrics, and gives teachers an MCP server."
+readme = "README.md"
+authors = [
+    { name = "akshay-9640", email = "67995033+akshay-9640@users.noreply.github.com" }
+]
+requires-python = ">=3.12"
+dependencies = [
+    "anthropic>=1.14.0",
+    "fastapi>=0.143.2",
+    "mcp>=2.3.0",
+    "pydantic>=2.14.1",
+    "uvicorn[standard]>=0.54.0",
+]
+
+[project.scripts]
+classwise = "classwise:main"
+classwise-mcp = "classwise.mcp_server:main"
+classwise-seed = "classwise.seed:main"
+
+[build-system]
+requires = ["uv_build>=0.11.7,<0.12.0"]
+build-backend = "uv_build"
+
+[dependency-groups]
+dev = [
+    "httpx>=0.28.1",
+    "pytest>=9.1.1",
+]

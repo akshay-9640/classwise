@@ -1,0 +1,81 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>My courses · Classwise</title>
+<link rel="stylesheet" href="/static/style.css">
+<script src="/static/common.js"></script>
+</head>
+<body data-role="student">
+<header>
+  <a class="brand" href="/student"><span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7 3h7l4 4v14H7z"/><path d="M14 3v4h4"/><path d="m9.5 14 2 2 3.5-4"/></svg></span>Classwise</a><span class="role">Student</span>
+  <span class="spacer"></span><span class="who" id="who"></span><button class="btn plain" id="signout">Sign out</button>
+</header>
+<main class="narrow" id="page"></main>
+<script>
+const pct = (x) => (x === null || x === undefined ? "-" : `${Math.round(x)}%`);
+const YEAR_STATUS = { completed: "Completed", current: "Current year", upcoming: "Upcoming" };
+let data, year;
+
+async function load() {
+  await setupHeader();
+  data = await api("/api/student/overview");
+  const current = data.years.find((y) => y.status === "current");
+  year = year || (current ? current.year : 1);
+  render();
+}
+
+function render() {
+  const u = data.user, y = data.years[year - 1];
+  $("#page").innerHTML = `
+    <h1 style="margin-top:20px">Hi, ${esc(u.name.split(" ")[0])}</h1>
+    <p class="sub">${esc(u.program || "Program not set")}${u.year_level ? ` · Year ${u.year_level}` : ""}</p>
+
+    <div class="section-title">Open now</div>
+    <div class="group">${data.open.length
+      ? data.open.map((e) => `<a href="/take/${e.id}"><span class="grow"><span class="title">${esc(e.title)}</span><span class="small">${esc(e.course_code)} · ${esc(e.course_name)}</span></span><span class="badge accent">Start</span><span class="chev"></span></a>`).join("")
+      : `<div class="empty">Nothing to take right now. When a teacher opens an exam in one of your courses, it appears here.</div>`}</div>
+
+    <div class="section-title">My courses</div>
+    <div class="seg" role="tablist" aria-label="Year">${data.years.map((x) => `<button role="tab" aria-selected="${x.year === year}" class="${x.year === year ? "on" : ""}" data-year="${x.year}">Year ${x.year}</button>`).join("")}</div>
+    <div class="year-head"><span>${YEAR_STATUS[y.status]}${y.academic_year ? ` · ${esc(y.academic_year)}` : ""}</span>${y.average !== null ? `<span>Year average <b>${pct(y.average)}</b></span>` : ""}</div>
+    ${y.semesters.map((s) => `
+      <div class="section-title">Semester ${s.semester}</div>
+      ${s.courses.length ? `<div class="group">${s.courses.map(courseHTML).join("")}</div>`
+        : `<div class="group"><div class="empty">${y.status === "upcoming" ? "Courses appear here once you enroll." : y.status === "current" ? "This semester's courses appear here once you join them." : "No courses this semester."}</div></div>`}`).join("")}
+
+    <div class="section-title">Join a course</div>
+    <div class="card"><div class="row" style="align-items:flex-end">
+      <div style="flex:2"><label for="code" style="margin-top:0">Course code from your teacher</label><input id="code" placeholder="ABC234" autocapitalize="characters" spellcheck="false"></div>
+      <div style="flex:none"><button class="btn tinted" id="join">Join</button></div></div>
+      <div class="error" id="join-msg" role="status"></div></div>`;
+
+  document.querySelectorAll("[data-year]").forEach((b) => (b.onclick = () => { year = +b.dataset.year; render(); }));
+  $("#join").onclick = async () => {
+    try {
+      const c = await api("/api/courses/join", { method: "POST", body: JSON.stringify({ code: $("#code").value.trim() }) });
+      data = await api("/api/student/overview");
+      render();
+      $("#join-msg").textContent = `You joined ${c.code} · ${c.name}.`;
+      $("#join-msg").style.color = "var(--green)";
+    } catch (e) { $("#join-msg").textContent = e.message; }
+  };
+}
+
+function courseHTML(c) {
+  const exams = c.exams.map((e) => {
+    const score = e.taken ? `<span class="num">${e.score} / ${e.max_score}</span>` : e.status === "published" ? '<span class="badge accent">Open</span>' : '<span class="small">Not taken</span>';
+    const inner = `<span class="grow title">${esc(e.title)}</span>${score}`;
+    return e.detail && (e.taken || e.status === "published") ? `<a href="/take/${e.id}">${inner}<span class="chev"></span></a>` : `<div class="exam-row">${inner}</div>`;
+  }).join("");
+  return `<details class="course">
+    <summary><span class="grow"><span class="title">${esc(c.code)} · ${esc(c.name)} ${c.demo ? '<span class="badge">Demo</span>' : ""}</span><span class="small">${esc(c.teacher)} · Section ${esc(c.section)}</span></span>
+      <span class="num">${pct(c.average)}</span><span class="chev"></span></summary>
+    <div class="exams">${exams || `<div class="exam-row small">No exams yet.</div>`}</div></details>`;
+}
+
+load().catch(() => {});
+</script>
+</body>
+</html>

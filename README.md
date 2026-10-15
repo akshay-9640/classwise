@@ -102,7 +102,7 @@ The tests use a fake Anthropic client, so they run offline and cost nothing. The
 
 ## The showcase
 
-`showcase/` is a static page for Vercel. It renders `showcase/demo.json`, which `scripts/record_demo.py` writes from one real run of the app: an exam generated from a demo syllabus, three simulated students whose answers Claude writes in the same run, and one hand-written prompt injection test. The JSON is not edited by hand.
+`showcase/` is a static page for Vercel. Its portal screenshots (`showcase/assets/`) show the fictional demo data from `classwise-seed`. Below them it renders `showcase/demo.json`, which `scripts/record_demo.py` writes from one real run of the app: an exam generated from a demo syllabus, three simulated students whose answers Claude writes in the same run, and one hand-written prompt injection test. The JSON is not edited by hand.
 
 ```bash
 CLASSWISE_BACKEND=claude-code uv run python scripts/record_demo.py
